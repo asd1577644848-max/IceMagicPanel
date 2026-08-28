@@ -417,7 +417,7 @@ struct PanelDragRegion: NSViewRepresentable {
     func updateNSView(_ nsView: PanelDragRegionView, context: Context) {}
 }
 
-final class PanelDragRegionView: NSView {
+class PanelDragRegionView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     // SwiftUI background views can otherwise be skipped by AppKit hit testing
@@ -429,6 +429,35 @@ final class PanelDragRegionView: NSView {
     override func mouseDown(with event: NSEvent) {
         guard window?.isMovableByWindowBackground == true else { return }
         window?.performDrag(with: event)
+    }
+}
+
+// A fixed top strip makes the drag affordance reliable even when SwiftUI
+// labels and buttons occupy most of a compact header.
+struct PanelDragStrip: NSViewRepresentable {
+    func makeNSView(context: Context) -> PanelDragStripView {
+        PanelDragStripView()
+    }
+
+    func updateNSView(_ nsView: PanelDragStripView, context: Context) {}
+}
+
+final class PanelDragStripView: PanelDragRegionView {
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        toolTip = "从顶部横条拖动小组件"
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        let indicator = NSRect(
+            x: (bounds.width - 24) / 2,
+            y: (bounds.height - 2) / 2,
+            width: 24,
+            height: 2
+        )
+        NSColor.white.withAlphaComponent(0.38).setFill()
+        NSBezierPath(roundedRect: indicator, xRadius: 1, yRadius: 1).fill()
     }
 }
 
@@ -1633,6 +1662,12 @@ struct PanelView: View {
         .overlay {
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .stroke(Color.white.opacity(state.showingDetails ? 0.16 : 0.26), lineWidth: 0.8)
+        }
+        .overlay(alignment: .top) {
+            PanelDragStrip()
+                .frame(maxWidth: .infinity)
+                .frame(height: 10)
+                .padding(.horizontal, 14)
         }
         .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .opacity(state.contentOpacity)
