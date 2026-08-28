@@ -11,6 +11,7 @@ rm -rf "$app_dir"
 mkdir -p "$app_dir/Contents/MacOS" "$app_dir/Contents/Resources"
 cp "$project_dir/.build/arm64-apple-macosx/release/IceMagicPanel" "$app_dir/Contents/MacOS/IceMagicPanel"
 cp "$project_dir/AppInfo.plist" "$app_dir/Contents/Info.plist"
+cp "$project_dir/Assets/IceMagicPanel.icns" "$app_dir/Contents/Resources/IceMagicPanel.icns"
 chmod +x "$app_dir/Contents/MacOS/IceMagicPanel"
 
 # Prefer the persistent local identity when it exists. This keeps the
