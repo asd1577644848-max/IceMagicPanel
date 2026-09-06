@@ -199,6 +199,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var showHideItem: NSMenuItem?
     private var positionLockItem: NSMenuItem?
     private var launchAtLoginItem: NSMenuItem?
+    private var taskUsageWindowController: TaskUsageWindowController?
     private var stateObservation: AnyCancellable?
     private let state = PanelState()
     private var moveObserver: NSObjectProtocol?
@@ -296,6 +297,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refresh.target = self
         menu.addItem(refresh)
 
+        let taskUsage = NSMenuItem(title: "Codex 任务费用", action: #selector(showTaskUsage), keyEquivalent: "")
+        taskUsage.target = self
+        menu.addItem(taskUsage)
+
         let positionLock = NSMenuItem(title: "锁定位置", action: #selector(togglePositionLock), keyEquivalent: "")
         positionLock.target = self
         menu.addItem(positionLock)
@@ -367,6 +372,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func refreshData() {
         state.refresh(manual: true)
+    }
+
+    @objc private func showTaskUsage() {
+        if taskUsageWindowController == nil {
+            taskUsageWindowController = TaskUsageWindowController(state: state)
+        }
+        taskUsageWindowController?.show()
     }
 
     @objc private func togglePositionLock() {
@@ -529,6 +541,29 @@ final class PanelState: ObservableObject {
         let requestID = nextDashboardRequestID()
         let generation = sessionGeneration.value
         Task { await loadDashboard(flashCycles: manual ? 3 : 1, requestID: requestID, generation: generation) }
+    }
+
+    // The task billing window is allowed to use the already-authenticated
+    // session, but it never receives Keychain access or persists token data.
+    func loadCodexBillingRemote(range: TaskUsageRange) async throws -> RemoteBillingSnapshot {
+        let generation = sessionGeneration.value
+        let credentials: StoredCredentials?
+        if let cachedCredentials {
+            credentials = cachedCredentials
+        } else {
+            credentials = await loadCredentials()
+        }
+        guard isCurrentSession(generation), let credentials else { throw APIError.unauthorized }
+        do {
+            return try await RemoteBillingService(api: api).load(accessToken: credentials.accessToken, range: range)
+        } catch let error as APIError where error == .unauthorized {
+            let refreshed = try await api.refresh(using: credentials.refreshToken)
+            guard isCurrentSession(generation), await saveCredentials(refreshed, generation: generation) else {
+                throw APIError.unauthorized
+            }
+            cachedCredentials = refreshed
+            return try await RemoteBillingService(api: api).load(accessToken: refreshed.accessToken, range: range)
+        }
     }
 
     func setRefreshInterval(_ minutes: Int) {
@@ -1398,6 +1433,13 @@ final class IceMagicAPIClient {
         )
         guard result.models != nil else { throw APIError.schemaChanged }
         return result
+    }
+
+    // The billing module receives normalized response data only. It never
+    // reads the keychain and does not persist any access token or raw body.
+    func billingPayload(path: String, accessToken: String) async throws -> Data {
+        let object = try await rawRequest(path, accessToken: accessToken)
+        return try JSONSerialization.data(withJSONObject: object)
     }
 
     private func dashboardTrend(accessToken: String, granularity: String) async throws -> [DashboardTrendPoint] {
