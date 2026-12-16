@@ -6,6 +6,12 @@ IceMagicPanel is a macOS floating panel for checking your IceMagic balance, usag
 
 Current version **1.0.32** · macOS 13 or later · Apple silicon
 
+## Preview
+
+The floating panel and seven-day usage trends, rendered from the app with sample data.
+
+<img src="docs/images/panel.png" alt="Floating panel with balance, output speed, daily spend, and token usage" width="300"> <img src="docs/images/trends.png" alt="Seven-day spend and token usage charts" width="300">
+
 ## Features
 
 - **Floating panel** — View your balance, today's spend and token usage, and recent trends. Drag, lock, or pin the panel as needed.

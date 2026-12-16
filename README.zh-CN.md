@@ -6,6 +6,12 @@ IceMagicPanel 是一款 macOS 悬浮面板，可以随时查看 IceMagic 余额�
 
 当前版本 **1.0.32** · macOS 13 或更新版本 · Apple 芯片
 
+## 界面预览
+
+使用程序界面与演示数据渲染，展示主面板和近 7 日趋势。
+
+<img src="docs/images/panel.png" alt="主面板显示余额、输出速度、今日消费和 Token 用量" width="300"> <img src="docs/images/trends.png" alt="近 7 日消费和 Token 用量曲线" width="300">
+
 ## 主要功能
 
 - 悬浮面板显示余额、今日消费和 Token 用量，支持拖动、锁定和置顶。
