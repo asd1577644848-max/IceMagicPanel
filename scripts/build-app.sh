@@ -6,7 +6,7 @@ cd "$project_dir"
 
 swift build -c release
 
-app_dir="$project_dir/IceMagicPanel.app"
+app_dir="$project_dir/.build/IceMagicBuild.noindex/IceMagicPanel.app"
 rm -rf "$app_dir"
 mkdir -p "$app_dir/Contents/MacOS" "$app_dir/Contents/Resources"
 cp "$project_dir/.build/arm64-apple-macosx/release/IceMagicPanel" "$app_dir/Contents/MacOS/IceMagicPanel"

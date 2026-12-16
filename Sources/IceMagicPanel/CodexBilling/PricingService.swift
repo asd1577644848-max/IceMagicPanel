@@ -7,6 +7,23 @@ struct PricingSnapshot: Equatable {
     let version: String
 }
 
+// The platform reports the effective key rate in usage-group names. A single
+// observed multiplier is safe to use for new estimates; no value or multiple
+// values means the window crossed an unknown pricing boundary.
+struct PricingRateObservation: Equatable {
+    let multipliers: [Decimal]
+    let capturedAt: Date
+    let source: String
+
+    var confirmedMultiplier: Decimal? {
+        multipliers.count == 1 ? multipliers[0] : nil
+    }
+
+    var isAmbiguous: Bool {
+        confirmedMultiplier == nil
+    }
+}
+
 enum PricingServiceError: LocalizedError {
     case invalidPayload
     case noUsablePrices
@@ -22,9 +39,11 @@ enum PricingServiceError: LocalizedError {
 // Converts the authenticated available-channels response into immutable local
 // pricing rules. It has no network or credential access by design.
 struct PricingService {
-    static let accountMultiplier = Decimal(string: "0.16", locale: Locale(identifier: "en_US_POSIX"))!
-
-    func makeSnapshot(from data: Data, capturedAt: Date = Date()) throws -> PricingSnapshot {
+    func makeSnapshot(
+        from data: Data,
+        accountMultiplier: Decimal,
+        capturedAt: Date = Date()
+    ) throws -> PricingSnapshot {
         guard let object = try? JSONSerialization.jsonObject(with: data) else {
             throw PricingServiceError.invalidPayload
         }
@@ -44,11 +63,11 @@ struct PricingService {
             unversionedRules.append(ModelPricingRule(
                 id: nil,
                 model: model,
-                inputPricePerMillion: input,
-                cacheReadPricePerMillion: cacheRead,
-                cacheWritePricePerMillion: cacheWrite,
-                outputPricePerMillion: output,
-                accountMultiplier: Self.accountMultiplier,
+                inputPricePerToken: input,
+                cacheReadPricePerToken: cacheRead,
+                cacheWritePricePerToken: cacheWrite,
+                outputPricePerToken: output,
+                accountMultiplier: accountMultiplier,
                 sourceMultiplier: decimalValue(candidate.sourceMultiplier),
                 capturedAt: capturedAt,
                 version: ""
@@ -61,10 +80,10 @@ struct PricingService {
             ModelPricingRule(
                 id: nil,
                 model: rule.model,
-                inputPricePerMillion: rule.inputPricePerMillion,
-                cacheReadPricePerMillion: rule.cacheReadPricePerMillion,
-                cacheWritePricePerMillion: rule.cacheWritePricePerMillion,
-                outputPricePerMillion: rule.outputPricePerMillion,
+                inputPricePerToken: rule.inputPricePerToken,
+                cacheReadPricePerToken: rule.cacheReadPricePerToken,
+                cacheWritePricePerToken: rule.cacheWritePricePerToken,
+                outputPricePerToken: rule.outputPricePerToken,
                 accountMultiplier: rule.accountMultiplier,
                 sourceMultiplier: rule.sourceMultiplier,
                 capturedAt: capturedAt,
@@ -111,10 +130,10 @@ struct PricingService {
             .map { rule in
                 [
                     rule.model.lowercased(),
-                    decimalText(rule.inputPricePerMillion),
-                    decimalText(rule.cacheReadPricePerMillion),
-                    decimalText(rule.cacheWritePricePerMillion),
-                    decimalText(rule.outputPricePerMillion),
+                    decimalText(rule.inputPricePerToken),
+                    decimalText(rule.cacheReadPricePerToken),
+                    decimalText(rule.cacheWritePricePerToken),
+                    decimalText(rule.outputPricePerToken),
                     decimalText(rule.accountMultiplier),
                     rule.sourceMultiplier.map(decimalText) ?? ""
                 ].joined(separator: "|")
@@ -123,7 +142,7 @@ struct PricingService {
         let digest = SHA256.hash(data: Data(canonical.utf8))
             .map { String(format: "%02x", $0) }
             .joined()
-        return "pricing-v1-\(digest.prefix(16))"
+        return "pricing-v2-\(digest.prefix(16))"
     }
 
     private func stringValue(_ value: Any?) -> String? {

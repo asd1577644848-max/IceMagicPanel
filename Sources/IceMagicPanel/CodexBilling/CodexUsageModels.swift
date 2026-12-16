@@ -52,6 +52,7 @@ struct CodexThreadContext: Sendable {
     let threadID: String
     let model: String
     let projectPath: String
+    let timestamp: Date
     let ordinal: Int64
 }
 
@@ -107,6 +108,45 @@ enum TaskUsageRange: String, CaseIterable, Identifiable {
     }
 }
 
+// Presets remain stable range identifiers. A custom selection carries its own
+// calendar dates so local aggregation and the server query cannot diverge.
+enum TaskUsageSelection: Equatable, Sendable {
+    case preset(TaskUsageRange)
+    case custom(startDate: Date, endDate: Date)
+
+    var cacheID: String {
+        switch self {
+        case .preset(let range): return range.rawValue
+        case .custom: return "custom"
+        }
+    }
+
+    func interval(now: Date = Date(), calendar: Calendar = .current) -> DateInterval? {
+        switch self {
+        case .preset(let range):
+            return range.interval(now: now, calendar: calendar)
+        case .custom(let startDate, let endDate):
+            let start = calendar.startOfDay(for: min(startDate, endDate))
+            let lastDay = calendar.startOfDay(for: max(startDate, endDate))
+            guard let end = calendar.date(byAdding: .day, value: 1, to: lastDay) else { return nil }
+            return DateInterval(start: start, end: end)
+        }
+    }
+}
+
+// Display-only what-if estimate. Never used for reconciliation or persisted
+// as historical ledger pricing; the recorded snapshot may be stale/offline.
+struct CurrentPriceReference: Equatable {
+    let amount: Decimal
+    let coveredTokens: Int64
+    let totalTokens: Int64
+    let multiplier: Decimal
+    let version: String
+    let observedAt: Date
+
+    var isPartial: Bool { coveredTokens < totalTokens }
+}
+
 struct BillingRankRow: Identifiable, Equatable {
     let id: String
     let title: String
@@ -114,6 +154,17 @@ struct BillingRankRow: Identifiable, Equatable {
     let tokens: Int64
     let estimatedCost: Decimal?
     let unpricedTokens: Int64
+    var currentPriceReference: CurrentPriceReference? = nil
+
+    var amountLabel: String {
+        if let reference = currentPriceReference {
+            return "\(reference.isPartial ? "部分参考" : "参考")≈\(TaskUsageFormat.currency(reference.amount))"
+        }
+        if unpricedTokens > 0 {
+            return estimatedCost.map { "已估 \(TaskUsageFormat.currency($0))（部分）" } ?? "历史计费待确认"
+        }
+        return TaskUsageFormat.currency(estimatedCost)
+    }
 }
 
 struct TaskUsageReport: Equatable {
@@ -125,6 +176,80 @@ struct TaskUsageReport: Equatable {
     let modelRows: [BillingRankRow]
     let latestEventAt: Date?
     let localUpdatedAt: Date
+    let pricingEvidence: PricingEvidenceSummary
+
+    init(
+        totalTokens: Int64,
+        estimatedCost: Decimal?,
+        unpricedTokens: Int64,
+        taskRows: [BillingRankRow],
+        projectRows: [BillingRankRow],
+        modelRows: [BillingRankRow],
+        latestEventAt: Date?,
+        localUpdatedAt: Date,
+        pricingEvidence: PricingEvidenceSummary = .empty
+    ) {
+        self.totalTokens = totalTokens
+        self.estimatedCost = estimatedCost
+        self.unpricedTokens = unpricedTokens
+        self.taskRows = taskRows
+        self.projectRows = projectRows
+        self.modelRows = modelRows
+        self.latestEventAt = latestEventAt
+        self.localUpdatedAt = localUpdatedAt
+        self.pricingEvidence = pricingEvidence
+    }
+}
+
+// A locally calculated price is useful immediately, but its historical rate
+// must remain auditable. The app never presents an inferred prior multiplier
+// as a server-verified one.
+enum PricingEvidence: String, Equatable {
+    case unpriced = "unpriced"
+    case currentSnapshot = "current-snapshot"
+    case boundaryPending = "boundary-pending"
+    case legacyCurrentRate = "legacy-current-rate"
+}
+
+struct PricingEvidenceSummary: Equatable {
+    let currentSnapshotTokens: Int64
+    let boundaryPendingTokens: Int64
+    let legacyCurrentRateTokens: Int64
+    let unpricedTokens: Int64
+
+    static let empty = PricingEvidenceSummary(
+        currentSnapshotTokens: 0,
+        boundaryPendingTokens: 0,
+        legacyCurrentRateTokens: 0,
+        unpricedTokens: 0
+    )
+
+    var hasHistoricalUncertainty: Bool {
+        boundaryPendingTokens > 0 || legacyCurrentRateTokens > 0
+    }
+}
+
+enum BillingRateVerification: String, Equatable {
+    case currentVerified = "current-verified"
+    case historicalVerified = "historical-verified"
+    case historicalUnverified = "historical-unverified"
+    case unavailable = "unavailable"
+
+    var isHistorical: Bool {
+        self == .historicalVerified || self == .historicalUnverified
+    }
+}
+
+struct BillingRateEvidence: Equatable {
+    let multiplier: Decimal?
+    let verification: BillingRateVerification
+    let observedAt: Date
+
+    static let unavailable = BillingRateEvidence(
+        multiplier: nil,
+        verification: .unavailable,
+        observedAt: Date(timeIntervalSince1970: 0)
+    )
 }
 
 struct BillingCalibration: Equatable {
@@ -132,6 +257,21 @@ struct BillingCalibration: Equatable {
     let actualTokens: Int64?
     let updatedAt: Date
     let keyName: String
+    let rateEvidence: BillingRateEvidence
+
+    init(
+        actualCost: Decimal,
+        actualTokens: Int64?,
+        updatedAt: Date,
+        keyName: String,
+        rateEvidence: BillingRateEvidence = .unavailable
+    ) {
+        self.actualCost = actualCost
+        self.actualTokens = actualTokens
+        self.updatedAt = updatedAt
+        self.keyName = keyName
+        self.rateEvidence = rateEvidence
+    }
 }
 
 struct BillingReconciliation: Equatable {
@@ -141,6 +281,34 @@ struct BillingReconciliation: Equatable {
     let unallocatedCost: Decimal
     let updatedAt: Date
     let keyName: String
+
+    // A positive value identifies server-billed token usage which cannot be
+    // attached to any local JSONL event. Its cost remains unallocated.
+    let serverOnlyTokens: Int64?
+}
+
+// Server-side aggregation is intentionally kept separate from local task
+// attribution. A matching model name makes a row comparable, not exact.
+struct ServerModelUsage: Identifiable, Equatable {
+    let model: String
+    let actualCost: Decimal?
+    let totalTokens: Int64?
+
+    var id: String { model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+}
+
+struct ServerModelComparison: Identifiable, Equatable {
+    let model: String
+    let localTokens: Int64
+    let localEstimatedCost: Decimal?
+    let serverTokens: Int64?
+    let serverActualCost: Decimal?
+
+    var id: String { model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+    var costDifference: Decimal? {
+        guard let localEstimatedCost, let serverActualCost else { return nil }
+        return serverActualCost - localEstimatedCost
+    }
 }
 
 struct TaskBillingPresentation: Equatable {
@@ -153,13 +321,13 @@ struct TaskBillingPresentation: Equatable {
     }
 }
 
-struct ModelPricingRule: Equatable {
+struct ModelPricingRule: Equatable, TokenCostSchedule {
     let id: Int64?
     let model: String
-    let inputPricePerMillion: Decimal
-    let cacheReadPricePerMillion: Decimal
-    let cacheWritePricePerMillion: Decimal
-    let outputPricePerMillion: Decimal
+    let inputPricePerToken: Decimal
+    let cacheReadPricePerToken: Decimal
+    let cacheWritePricePerToken: Decimal
+    let outputPricePerToken: Decimal
     let accountMultiplier: Decimal
     // Kept for auditability only until the platform defines whether this value
     // is already reflected in the four source prices.
@@ -170,10 +338,10 @@ struct ModelPricingRule: Equatable {
     init(
         id: Int64?,
         model: String,
-        inputPricePerMillion: Decimal,
-        cacheReadPricePerMillion: Decimal,
-        cacheWritePricePerMillion: Decimal,
-        outputPricePerMillion: Decimal,
+        inputPricePerToken: Decimal,
+        cacheReadPricePerToken: Decimal,
+        cacheWritePricePerToken: Decimal,
+        outputPricePerToken: Decimal,
         accountMultiplier: Decimal,
         sourceMultiplier: Decimal? = nil,
         capturedAt: Date,
@@ -181,25 +349,16 @@ struct ModelPricingRule: Equatable {
     ) {
         self.id = id
         self.model = model
-        self.inputPricePerMillion = inputPricePerMillion
-        self.cacheReadPricePerMillion = cacheReadPricePerMillion
-        self.cacheWritePricePerMillion = cacheWritePricePerMillion
-        self.outputPricePerMillion = outputPricePerMillion
+        self.inputPricePerToken = inputPricePerToken
+        self.cacheReadPricePerToken = cacheReadPricePerToken
+        self.cacheWritePricePerToken = cacheWritePricePerToken
+        self.outputPricePerToken = outputPricePerToken
         self.accountMultiplier = accountMultiplier
         self.sourceMultiplier = sourceMultiplier
         self.capturedAt = capturedAt
         self.version = version
     }
 
-    func estimate(for usage: TokenBreakdown) -> Decimal {
-        let standardInput = max(0, usage.input - usage.cachedInput - usage.cacheWriteInput)
-        let million = Decimal(1_000_000)
-        let sourceCost = Decimal(standardInput) / million * inputPricePerMillion
-            + Decimal(usage.cachedInput) / million * cacheReadPricePerMillion
-            + Decimal(usage.cacheWriteInput) / million * cacheWritePricePerMillion
-            + Decimal(usage.output) / million * outputPricePerMillion
-        return sourceCost * accountMultiplier
-    }
 }
 
 enum TaskUsageFormat {
@@ -212,6 +371,18 @@ enum TaskUsageFormat {
 
     static func currency(_ value: Decimal?) -> String {
         guard let value else { return "待定价" }
-        return "¥\(NSDecimalNumber(decimal: value).stringValue)"
+        let formatter = NumberFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.numberStyle = .currency
+        formatter.currencyCode = "CNY"
+        formatter.currencySymbol = "¥"
+        formatter.minimumFractionDigits = 2
+        formatter.maximumFractionDigits = 2
+        return formatter.string(from: NSDecimalNumber(decimal: value)) ?? "¥0.00"
+    }
+
+    static func multiplier(_ value: Decimal) -> String {
+        let number = NSDecimalNumber(decimal: value)
+        return "\(number.stringValue)x"
     }
 }

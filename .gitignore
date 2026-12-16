@@ -3,3 +3,19 @@
 IceMagicPanel.app/
 DerivedData/
 *.xcarchive
+
+# Local archives and design references
+/backups/
+/releases/
+/design-previews/
+
+# Machine-specific configuration and runtime data
+.env
+.env.*
+*.log
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+*.p12
+*.pfx

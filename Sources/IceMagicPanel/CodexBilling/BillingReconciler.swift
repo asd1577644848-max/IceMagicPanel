@@ -12,7 +12,8 @@ struct BillingReconciler {
             serverActualTokens: calibration.actualTokens,
             unallocatedCost: calibration.actualCost - (estimated ?? 0),
             updatedAt: calibration.updatedAt,
-            keyName: calibration.keyName
+            keyName: calibration.keyName,
+            serverOnlyTokens: calibration.actualTokens.map { max(0, $0 - report.totalTokens) }
         )
     }
 }
