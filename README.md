@@ -1,81 +1,43 @@
-# IceMagic Panel
+# IceMagicPanel
 
-macOS icemagic 悬浮面板，使用 icemagic 官方后台接口读取本人账户数据。
+[简体中文](README.zh-CN.md)
 
-当前维护版本：`1.0.32`。
+IceMagicPanel is a macOS floating panel for checking your IceMagic balance, usage, and output speed at a glance. It also estimates the cost of local Codex sessions by task, project, and model.
 
-## 当前功能
+Current version **1.0.32** · macOS 13 or later · Apple silicon
 
-- 小组件不再加入所有桌面或作为全屏辅助窗口；置顶仅控制普通窗口层级，避免进入其他 App 的原生全屏空间。UU 自定义无边框全屏仍需人工复验。
+## Features
 
-- 测速首次按名称确认后绑定公开 Key ID，每轮检查当前账号的 Key 列表，自动跟随改名；删除/账号无权访问时停止测速，不按同名新 Key 自动替换。显式选择另一名称才解除旧绑定；不读取或保存密钥原文，费用校准口径不变。
+- **Floating panel** — View your balance, today's spend and token usage, and recent trends. Drag, lock, or pin the panel as needed.
+- **Usage trends** — Browse seven-day spend and token trends, choose a time range for spending details, and review charges by model.
+- **Output speed** — Select a key by name in the menu bar. The panel shows the latest eligible request's tokens per second. Hover to see a weighted average for the five minutes before the last refresh when the records cover the full window.
+- **Refresh controls** — Choose a 1, 5, 15, 30, or 60-minute interval, or refresh immediately. Speed checks follow panel refreshes and request at most two pages of 10 records.
+- **Local Codex costs** — Browse estimates by task, project, and model over presets or a custom date range. Server reconciliation applies to one configured key, and any difference stays unallocated.
 
-- 浅色半透明悬浮面板
-- 登录后读取余额、今日消费、今日 Token、今日请求
-- 绿色余额进度条
-- 默认每 5 分钟自动刷新，可选 1、5、15、30、60 分钟
-- 手动刷新按钮
-- 输出速度：余额右侧显示选定 API Key 最近一笔有效文本输出 TPS。测速随面板成功刷新，也支持“立即刷新”和切换测速 Key 时更新。悬停显示上次刷新前 5 分钟的加权平均（输出总 Token ÷ 请求总耗时之和，包含首字等待）。较早的速度标为“上次查询记录”。统计使用服务器的 `created_at`（请求记录时间）。
-- 速度查询只使用现有已登录会话。每次查询每页请求 10 条，只有第一批数据不足以覆盖统计区间才读取第二页。覆盖不全时隐藏平均值。失败时旧记录仅在悬停说明中查看。不落盘请求正文或明细。图片/视频、零输出、无效耗时和已标记失败/取消的记录不参与测速。
-- 速度数值前显示服务器记录的 WS / 流式类型；近 5 分钟样本类型不一致时显示“混合”，不把加权平均标成最近一笔的类型。
-- 始终置顶开关
-- 主窗口由 AppDelegate 直接绑定，置顶/取消置顶同时同步浮动属性和窗口层级；非激活工具面板支持首次点击，不充当主文档窗口，显示时不强制激活整个 App。
-- 测速只在 API Key 列表匹配名称，不递归误匹配分组/用户；失败时主数值与 WS/流式徽标隐藏，旧记录仅在悬停说明中标为历史，不冒充当前速度。
-- 拖动面板位置
-- 保留近 7 日消费和 Token 平滑曲线详情
-- 详情页消费明细：近 24 小时、昨日、近 7 日、近 30 日、近 1 年；默认展示周期累计，悬停柱图查看单个时段金额
-- 详情页模型消费：按真实人民币消费排序，显示请求数、Token、占比并支持展开全部模型
-- 接口兼容检查：正常刷新时验证端点状态和关键字段，平台接口变更时显示“需更新”提示
-- macOS 27 拖动兼容：面板最顶部的细横条为固定拖动区，顶栏空白区域也可拖动；位置锁定时不响应拖动
-- 会话与诊断加固：钥匙串清理/保存串行化，旧会话响应不会回写新会话；请求 20 秒超时，诊断日志仅写入私有 Application Support 目录并滚动保留
-- Codex 任务费用：从菜单栏打开独立窗口，增量读取本机当前与归档 Codex 会话，按任务、项目和模型汇总 Token 与本地估算费用；支持今日、昨天、近 7 天、近 30 天、累计及任意自定义自然日区间
-- 历史倍率证据：今天仅在服务端返回唯一倍率时写入新的本地估算；历史日期单独查询该日期的倍率证据，若唯一则标记为“历史倍率已取证”，若多倍率或缺失则明确标记“待确认”，绝不以今天倍率改写历史账目
- 模型差额核对：在“模型”排行中显示同名模型的本地参考、服务器实际和差额；服务器未返回或无法与本地模型同名对应的记录单列“仅服务器”，不强行匹配；累计同样查询服务器模型汇总。
+## Build and run
 
-## 维护结构与并发边界
+Install Xcode or the Xcode Command Line Tools on an Apple silicon Mac. Run these commands from the repository root.
 
-- `IceMagicPanelApp.swift`：启动、菜单栏、窗口和拖动；`PanelState.swift`：主面板及趋势状态；`Networking/`、`Security/`、`Views/` 分别保存接口、钥匙串和界面实现。
-- `SessionRefreshCoordinator` 合并同会话/同访问令牌的续期及凭据保存，迟到的 401 复用已完成结果；普通失败短暂合并后允许重试。账号切换取消旧续期，单个数据查询取消不影响其他查询需要的续期。
-- 任务费用切换周期取消旧任务、清理旧模型，过期响应在账本处理前校验；文件枚举、分块读取和账本查询均支持取消。超长 JSONL 行超过 1MiB 后只累计字节数直到换行，不继续缓存正文。
-- `TokenCostSchedule` 是当前价格规则与历史规则共用的唯一 Token 计费公式；历史格式解析、倍率证据和账本迁移逻辑继续保留。
-
-## 本机签名
-
-本机可选使用 `IceMagicPanel Local Signing Identity` 保持更新后的钥匙串身份连续；它仅适用于当前 Mac，不是 Apple Developer ID 签名，也不提供公证或跨设备分发能力。删除该身份会导致后续更新需要重新登录。
-
-## 运行
-
-```bash
-swift run
-```
-
-构建独立 App：
-
-```bash
+```sh
 ./scripts/build-app.sh
 open .build/IceMagicBuild.noindex/IceMagicPanel.app
 ```
 
-构建产物放在 `.build/IceMagicBuild.noindex/`。日常使用从「应用程序」打开已安装版本。旧版 App 备份以 ZIP 归档，解压后可恢复对应目录中的程序副本。
+Sign in with your IceMagic account in the panel. Use the menu bar to choose the key for speed checks. The build script uses the local IceMagicPanel signing identity when available and otherwise applies an ad hoc signature.
 
-## 登录与数据
+The [release page](https://github.com/asd1577644848-max/IceMagicPanel/releases/tag/v1.0.32) provides source archives for building on your Mac.
 
-- 登录接口：`https://api.icemagic.cn/api/v1/auth/login`
-- 统计接口：`/usage/dashboard/stats`、`/usage/dashboard/trend`、`/usage/dashboard/models`
-- 使用邮箱和密码登录，访问令牌和刷新令牌保存到 macOS Keychain
-- 不读取 Chrome Cookie、本地存储或浏览器数据库
-- 余额和消费按人民币显示，不做汇率换算
-- 无法联网或接口返回错误时显示错误状态，不用模拟数据冒充真实结果
+## Data and privacy
 
-## Codex 任务费用口径
+IceMagic requests use your signed-in session. The app stores session credentials in macOS Keychain and keeps the local usage ledger in `~/Library/Application Support/cn.icemagic.panel/`. Codex session files are read on the Mac. Task titles, project paths, and prompts stay on the Mac.
 
-- 仅扫描本机 Codex JSONL 的稳定任务身份和 Token 累计快照；不上传任务标题、项目路径、提示词或会话正文。
-- 本地账本位于 `~/Library/Application Support/cn.icemagic.panel/codex-usage.sqlite`，目录和数据库权限为当前用户私有。
-- 输入、缓存读取、缓存写入和输出按可用模型页的四档价格计算；推理输出是输出的一部分，不重复收费。
-- 本地估算按可用渠道的模型原价，乘以该 API Key 当日“分组使用分布”唯一确认的倍率。每个模型价格、倍率、版本与观察时间都会封存；历史查询不会拿当前价格或倍率改写账本，历史倍率仅作为显示的取证信息。新倍率或模型价变更发生在两次观察之间时，该窗口的 Token 标为“待确认”，不伪造精确金额。
-- 服务器校准仅查询名称为 `Mac Mini Codex` 的 API Key。服务器实际金额是该 Key 的最终总额；任务、项目、模型排行仍是本地估算。服务器独有 Token 和本地估算差额单列为待归属，不自动分摊。
-- 未完成历史定价的排行行可显示“参考≈金额”：将该行全部可识别模型 Token 按最近保存的价格快照与确认倍率试算，显示观察时间及倍率，悬停可查看版本与覆盖范围；缺少模型价格标注“部分参考”。此展示不补写历史账本，不参与顶部本地估算、服务器实际、模型核对或待归属差额。当前倍率缺失或与价格快照不一致时，不展示参考金额。
-- 当平台当天同时返回多个倍率，或倍率汇总暂不可用时，服务器实际账单继续刷新；本地未确认部分保持待定价，直到后续得到唯一倍率证据。
-- Switch 的 Token 统计可作为人工交叉对照，不读取其文件或数据库，也不作为账本数据源。
+Local estimates use recorded price versions and confirmed multipliers. Historical records retain their pricing basis. When server charges and local estimates differ, the gap is shown separately.
 
-首次打开 App 后，在面板输入 icemagic 邮箱和密码登录。登录成功后会自动加载数据，默认每 5 分钟刷新，也可以在刷新菜单中改为 1、15、30 或 60 分钟。
+## Development
+
+```sh
+swift test
+swift test -c release
+```
+
+The standard test run uses local fixtures. Tests that inspect real session files or a reference ledger require explicit opt-in. The [Chinese guide](README.zh-CN.md#维护说明) includes module and reconciliation details.
